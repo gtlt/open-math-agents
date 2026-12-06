@@ -9,13 +9,13 @@ open Filter Finset
 /-- A lower bound on prime-power counts, following from the expected
 short-interval Chebyshev estimate after division by the logarithm. -/
 def H1 : Prop := ∀ᶠ x : ℕ in atTop,
-    Nat.log 2 (x * (x+1)) <
+    ((Icc 3 (Nat.log 2 (x * (x+1)))).filter Nat.Prime).card <
       ((Ioo (x^2) (x * (x+1))).filter IsPrimePow).card
 
-/-- Each exponent of a composite prime power occurs at most once in this interval. -/
+/-- Composite prime powers inject into the odd prime divisors of their exponents. -/
 def H2 : Prop := ∀ x : ℕ,
     ((Ioo (x^2) (x * (x+1))).filter (fun n => IsPrimePow n ∧ ¬ n.Prime)).card
-      ≤ Nat.log 2 (x * (x+1))
+      ≤ ((Icc 3 (Nat.log 2 (x * (x+1)))).filter Nat.Prime).card
 
 theorem main : H1 → H2 → OMA.R_Brocard_brocard_conjecture_ferreira_large_n_R1_H1_R1.H2 := by
   intro many composites
