@@ -307,6 +307,102 @@ theorem prime_of_psi_mass (x : ℕ) (hx : 0 < x)
           exact div_nonneg (Real.log_nonneg (by exact_mod_cast (show 1 ≤ b by omega))) (Nat.cast_nonneg _)
 
 
+
+private abbrev oddBudget (L : ℕ) := (Icc 3 L).filter Nat.Prime
+
+private theorem oddBudget_mono {u v : ℕ} (h : u ≤ v) : oddBudget u ⊆ oddBudget v := by
+  intro d hd
+  obtain ⟨hi,hp⟩ := mem_filter.mp hd
+  obtain ⟨lo,up⟩ := mem_Icc.mp hi
+  exact mem_filter.mpr ⟨mem_Icc.mpr ⟨lo,up.trans h⟩,hp⟩
+
+/-- Two consecutive upper windows share a single composite-power budget.
+There is no need to assume a prime in the lower Oppermann windows. -/
+theorem four_primes_of_adjacent_upper_counts (p : ℕ) (hp : 64 ≤ p)
+    (consec : ∀ r : ℕ, p < r → r < p+2 → ¬r.Prime)
+    (counts : ∀ m ∈ Icc p (p+1), (oddBudget (Nat.log 2 (m*(m+1)))).card <
+        ((Ioo (m^2) (m*(m+1))).filter IsPrimePow).card) :
+    4 ≤ ((Ioo (p^2) ((p+2)^2)).filter Nat.Prime).card := by
+  let L := Nat.log 2 (p*(p+1))
+  let U := Nat.log 2 ((p+2)^2)
+  let A := (Ioo (p^2) (p*(p+1))).filter IsPrimePow
+  let B := (Ioo ((p+1)^2) ((p+1)*(p+1+1))).filter IsPrimePow
+  let W := (Ioo (p^2) ((p+2)^2)).filter IsPrimePow
+  have hL : 11 ≤ L := by
+    apply Nat.le_log_of_pow_le (by decide)
+    exact (by decide : 2^11 ≤ 64*65).trans (Nat.mul_le_mul hp (by omega))
+  have four : 4 ≤ (oddBudget L).card :=
+    (by decide : 4 ≤ (oddBudget 11).card).trans (card_le_card (oddBudget_mono hL))
+  have hU : U ≤ L+1 := by
+    have hu : (p+2)^2 ≤ p*(p+1)*2 := by nlinarith
+    simpa [U, L, Nat.log_mul_base (by decide : 1 < 2) (by positivity : p*(p+1) ≠ 0)]
+      using Nat.log_mono_right (b := 2) hu
+  have subexp : (Icc 3 U).filter (fun d => d = 4 ∨ d.Prime) ⊆
+      insert 4 (insert (L+1) (oddBudget L)) := by
+    intro d hd
+    obtain ⟨hi,rfl | prime⟩ := mem_filter.mp hd
+    · simp
+    · obtain ⟨lo,up⟩ := mem_Icc.mp hi
+      by_cases last : d = L+1
+      · simp [last]
+      · exact mem_insert_of_mem (mem_insert_of_mem (mem_filter.mpr ⟨mem_Icc.mpr ⟨lo,by omega⟩,prime⟩))
+  have budget := (card_le_card subexp).trans (card_insert_le _ _)
+  have plus := card_insert_le (L+1) (oddBudget L)
+  have ha : (oddBudget L).card < A.card := counts p (by simp)
+  have hb : (oddBudget L).card < B.card := by
+    apply lt_of_le_of_lt _ (counts (p+1) (by simp))
+    exact card_le_card (oddBudget_mono (Nat.log_mono_right (by nlinarith)))
+  have ab : Disjoint A B := by
+    apply disjoint_left.mpr
+    intro r hr hs
+    have := (mem_Ioo.mp (mem_filter.mp hr).1).2
+    have := (mem_Ioo.mp (mem_filter.mp hs).1).1
+    nlinarith
+  have inc : A ∪ B ⊆ W := by
+    intro r hr
+    rcases mem_union.mp hr with h | h
+    · obtain ⟨hi,hpow⟩ := mem_filter.mp h
+      obtain ⟨lo,up⟩ := mem_Ioo.mp hi
+      exact mem_filter.mpr ⟨mem_Ioo.mpr ⟨lo,by nlinarith⟩,hpow⟩
+    · obtain ⟨hi,hpow⟩ := mem_filter.mp h
+      obtain ⟨lo,up⟩ := mem_Ioo.mp hi
+      exact mem_filter.mpr ⟨mem_Ioo.mpr ⟨by nlinarith,by nlinarith⟩,hpow⟩
+  have total := card_le_card inc
+  rw [card_union_of_disjoint ab] at total
+  apply four_primes_of_short_gap_power_count p 2 (by omega) consec
+  change ((Icc 3 U).filter (fun d => d = 4 ∨ d.Prime)).card + 4 ≤ W.card
+  omega
+
+/-- The remaining analytic hypothesis in this reduction by itself implies
+eventual Brocard, by applying it at a prime and its successor integer. -/
+theorem eventual_brocard_of_upper_power_counts
+    (many : OMA.R_Brocard_brocard_conjecture_ferreira_large_n_R1_H1_R1_H2_R2.H1) :
+    type_of% @brocard_conjecture.ferreira_large_n := by
+  obtain ⟨X,hX⟩ := Filter.eventually_atTop.mp many
+  filter_upwards [Filter.eventually_ge_atTop (max 64 X)] with n hn
+  let p := Nat.nth Nat.Prime n
+  let q := Nat.nth Nat.Prime (n+1)
+  have hnp : n+2 ≤ p := Nat.add_two_le_nth_prime n
+  have hpq : p < q := Nat.nth_strictMono Nat.infinite_setOfPred_prime (Nat.lt_succ_self n)
+  have pp : p.Prime := Nat.nth_mem_of_infinite Nat.infinite_setOfPred_prime _
+  have qp : q.Prime := Nat.nth_mem_of_infinite Nat.infinite_setOfPred_prime _
+  obtain ⟨u,hu⟩ := pp.odd_of_ne_two (by omega)
+  obtain ⟨v,hv⟩ := qp.odd_of_ne_two (by omega)
+  have two : p+2 ≤ q := by omega
+  have close : ∀ r : ℕ, p < r → r < p+2 → ¬r.Prime := by
+    intro r lo hi prime
+    have := Nat.le_nth_of_lt_nth_succ (hi.trans_le two) prime
+    exact (not_le_of_gt lo) this
+  have first := four_primes_of_adjacent_upper_counts p (by omega) close (by
+    intro m hm
+    have := (mem_Icc.mp hm).1
+    exact hX m (by omega))
+  apply first.trans (card_le_card ?_)
+  intro r hr
+  obtain ⟨hi,pr⟩ := mem_filter.mp hr
+  obtain ⟨lo,up⟩ := mem_Ioo.mp hi
+  exact mem_filter.mpr ⟨mem_Ioo.mpr ⟨lo,up.trans_le (Nat.pow_le_pow_left two 2)⟩,pr⟩
+
 end Brocard
 
 theorem OMA.solution : OMA.R_Brocard_brocard_conjecture_ferreira_large_n_R1_H1_R1_H2_R2.H2 :=
