@@ -7,22 +7,167 @@ open Finset
 
 namespace Brocard
 
-private theorem separated {a b k x : ℕ} (ha : 1 ≤ a) (hab : a < b)
-    (hk : 2 ≤ k) (hx : x^2 < a^k) : x*(x+1) ≤ b^k := by
-  obtain ⟨t, rfl⟩ := Nat.exists_eq_add_of_le hk
-  let s := a^(1+t)
-  have hs : a^(2+t) ≤ s^2 := by
-    dsimp [s]
+
+/-- At most one integral kth power can enter this interval when k ≥ 3. -/
+theorem next_power_past_short_square_gap {p g a b k : ℕ}
+    (hg : g^3 ≤ p) (ha : 1 ≤ a) (hab : a < b) (hk : 3 ≤ k)
+    (hlo : p^2 < a^k) : (p+g)^2 ≤ b^k := by
+  obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le hk
+  let t := a^(1+j)
+  have he : a^(3+j) = a^2*t := by
+    rw [show 3+j = 2+(1+j) by omega, pow_add]
+  have hcube : a^(3+j) ≤ t^3 := by
+    dsimp [t]
     rw [← pow_mul]
     exact Nat.pow_le_pow_right ha (by omega)
-  have hxs : x < s := by nlinarith
-  have he : 2+t = (1+t)+1 := by omega
-  have step : a^(2+t) + s ≤ b^(2+t) := by
-    rw [he, pow_succ, pow_succ]
+  have hg6 : (g^2)^3 ≤ p^2 := by
     calc
-      a^(1+t)*a + s = s*(a+1) := by simp [s, Nat.mul_add]
-      _ ≤ b^(1+t)*b := Nat.mul_le_mul (Nat.pow_le_pow_left hab.le _) hab
-  nlinarith
+      _ = (g^3)^2 := by ring
+      _ ≤ _ := Nat.pow_le_pow_left hg 2
+  have hgt : g^2 ≤ t := by
+    by_contra! h
+    have := Nat.pow_le_pow_left h.le 3
+    omega
+  have hpg : p*g ≤ a*t := by
+    have hprod := Nat.mul_le_mul (hlo.le.trans he.le) hgt
+    by_contra! h
+    have bad := Nat.pow_lt_pow_left h (by decide : 2 ≠ 0)
+    nlinarith only [hprod, bad]
+  have hend : b^(3+j) = b^2 * b^(1+j) := by
+    rw [show 3+j = 2+(1+j) by omega, pow_add]
+  have hs : (a+1)^2 * t ≤ b^2 * b^(1+j) :=
+    Nat.mul_le_mul (Nat.pow_le_pow_left hab 2) (Nat.pow_le_pow_left hab.le _)
+  rw [hend]
+  apply le_trans _ hs
+  rw [he] at hlo
+  nlinarith only [hlo, hpg, hgt]
+
+private theorem short_gap_exponent {p g n : ℕ}
+    (consec : ∀ r : ℕ, p < r → r < p+g → ¬r.Prime)
+    (hi : n ∈ Ioo (p^2) ((p+g)^2))
+    (hp : IsPrimePow n) (hc : ¬n.Prime) :
+    3 ≤ n.factorization n.minFac := by
+  have he := hp.minFac_pow_factorization_eq
+  have prime := Nat.minFac_prime hp.ne_one
+  obtain ⟨lo,up⟩ := mem_Ioo.mp hi
+  by_contra! h
+  interval_cases n.factorization n.minFac
+  · rw [pow_zero] at he
+    exact hp.ne_one he.symm
+  · rw [pow_one] at he
+    exact hc (he ▸ prime)
+  · exact consec n.minFac (by nlinarith) (by nlinarith) prime
+
+private def reducedExponent (k : ℕ) :=
+  if 4 ∣ k then 4 else (if 2 ∣ k then k/2 else k).minFac
+
+private theorem reducedExponent_spec {k : ℕ} (hk : 3 ≤ k) :
+    reducedExponent k ∣ k ∧ 3 ≤ reducedExponent k ∧
+      (reducedExponent k = 4 ∨ (reducedExponent k).Prime) := by
+  by_cases h4 : 4 ∣ k
+  · simp [reducedExponent, h4]
+  by_cases h2 : 2 ∣ k
+  · let t := k/2
+    have ht : 2 ≤ t := by dsimp [t]; omega
+    have he : k = 2*t := by dsimp [t]; omega
+    have prime := Nat.minFac_prime (by omega : t ≠ 1)
+    have dvd := Nat.minFac_dvd t
+    have odd : t.minFac ≠ 2 := by
+      intro h
+      rw [h] at dvd
+      omega
+    simp only [reducedExponent, if_neg h4, if_pos h2]
+    exact ⟨dvd.trans ⟨2, by omega⟩, by change 3 ≤ t.minFac; have := prime.two_le; omega, Or.inr prime⟩
+  · have prime := Nat.minFac_prime (by omega : k ≠ 1)
+    have dvd := Nat.minFac_dvd k
+    have odd : k.minFac ≠ 2 := by intro h; rw [h] at dvd; contradiction
+    simp only [reducedExponent, if_neg h4, if_neg h2]
+    exact ⟨dvd, by have := prime.two_le; omega, Or.inr prime⟩
+
+/-- All composite powers in the short interval inject into a budget
+of odd prime exponents and the single exceptional exponent four. -/
+theorem short_gap_reduced_bound (p g : ℕ) (hg : g^3 ≤ p)
+    (consec : ∀ r : ℕ, p < r → r < p+g → ¬r.Prime) :
+    ((Ioo (p^2) ((p+g)^2)).filter (fun n => IsPrimePow n ∧ ¬n.Prime)).card ≤
+      ((Icc 3 (Nat.log 2 ((p+g)^2))).filter (fun d => d = 4 ∨ d.Prime)).card := by
+  let S := (Ioo (p^2) ((p+g)^2)).filter (fun n => IsPrimePow n ∧ ¬n.Prime)
+  let k (n : ℕ) := n.factorization n.minFac
+  let d (n : ℕ) := reducedExponent (k n)
+  have rep {n : ℕ} (hn : n ∈ S) :
+      ∃ a : ℕ, 1 ≤ a ∧ a^(d n) = n ∧ 3 ≤ d n ∧
+        d n ≤ Nat.log 2 ((p+g)^2) ∧ (d n = 4 ∨ (d n).Prime) := by
+    obtain ⟨hi,hp,hc⟩ := mem_filter.mp hn
+    have he : n.minFac^(k n) = n := hp.minFac_pow_factorization_eq
+    have hk : 3 ≤ k n := short_gap_exponent consec hi hp hc
+    obtain ⟨dvd,lo,kind⟩ := reducedExponent_spec hk
+    obtain ⟨t,ht⟩ := dvd
+    refine ⟨n.minFac^t, Nat.one_le_pow _ _ (Nat.minFac_pos _), ?_, lo, ?_,kind⟩
+    · rw [← pow_mul, Nat.mul_comm t]
+      exact (congrArg (fun e : ℕ => n.minFac^e) ht.symm).trans he
+    · apply (Nat.le_of_dvd (by omega : 0 < k n) ⟨t,ht⟩).trans
+      apply Nat.le_log_of_pow_le (by decide)
+      exact (Nat.pow_le_pow_left (Nat.minFac_prime hp.ne_one).two_le _).trans
+        (he.le.trans (mem_Ioo.mp hi).2.le)
+  apply card_le_card_of_injOn d
+  · intro n hn
+    obtain ⟨_,_,_,lo,hi,kind⟩ := rep hn
+    exact mem_filter.mpr ⟨mem_Icc.mpr ⟨lo,hi⟩,kind⟩
+  · intro n hn m hm same
+    obtain ⟨a,ha,en,hk,_,_⟩ := rep hn
+    obtain ⟨b,hb,em,_,_,_⟩ := rep hm
+    rw [← same] at em
+    obtain ⟨nl,nu⟩ := mem_Ioo.mp (mem_filter.mp hn).1
+    obtain ⟨ml,mu⟩ := mem_Ioo.mp (mem_filter.mp hm).1
+    rcases lt_trichotomy a b with h | h | h
+    · have := next_power_past_short_square_gap hg ha h hk (show p^2 < a^(d n) by rw [en]; exact nl)
+      omega
+    · exact en.symm.trans ((congrArg (fun z : ℕ => z^(d n)) h).trans em)
+    · have := next_power_past_short_square_gap hg hb h hk (show p^2 < b^(d n) by rw [em]; exact ml)
+      omega
+
+/-- Li's short-window remainder is contained in the range of the spacing lemma. -/
+theorem cube_gap_of_short_window {p g : ℕ} (hg : 2 ≤ g)
+    (small : (((p+g)^2-p^2)^25) < (p+g)^26) : g^3 ≤ p := by
+  let q := p+g
+  have he : (p+g)^2-p^2 = (p+g)*g + p*g := by
+    apply Nat.sub_eq_of_eq_add
+    ring
+  have hpow := Nat.pow_le_pow_left (show q*g ≤ (p+g)^2-p^2 by rw [he]; dsimp [q]; omega) 25
+  have hsmall : q^25 * g^25 < q^25 * q := by
+    rw [← mul_pow, ← pow_succ]
+    exact hpow.trans_lt small
+  have hgq : g^25 < q := by
+    by_contra! h
+    exact (not_lt_of_ge (Nat.mul_le_mul_left _ h)) hsmall
+  have hfour : g^4 ≤ g^25 := Nat.pow_le_pow_right (by omega) (by decide)
+  have hc : g ≤ g^3 := by simpa using Nat.pow_le_pow_right (by omega : 1 ≤ g) (by decide : 1 ≤ 3)
+  have hd : 2*g^3 ≤ g^4 := by
+    rw [pow_succ]
+    nlinarith only [Nat.mul_le_mul_left (g^3) hg]
+  dsimp [q] at hgq
+  omega
+
+/-- A direct short-gap Brocard criterion counting powers throughout (p²,q²). -/
+theorem four_primes_of_short_gap_power_count (p g : ℕ) (hg : g^3 ≤ p)
+    (consec : ∀ r : ℕ, p < r → r < p+g → ¬r.Prime)
+    (many : ((Icc 3 (Nat.log 2 ((p+g)^2))).filter (fun d => d = 4 ∨ d.Prime)).card + 4 ≤
+      ((Ioo (p^2) ((p+g)^2)).filter IsPrimePow).card) :
+    4 ≤ ((Ioo (p^2) ((p+g)^2)).filter Nat.Prime).card := by
+  let W := Ioo (p^2) ((p+g)^2)
+  have partition := card_filter_add_card_filter_not (s := W.filter IsPrimePow) Nat.Prime
+  have comp : ((W.filter IsPrimePow).filter (fun n => ¬n.Prime)) =
+      W.filter (fun n => IsPrimePow n ∧ ¬n.Prime) := by
+    simp [filter_filter]
+  have sub : (W.filter IsPrimePow).filter Nat.Prime ⊆ W.filter Nat.Prime := by
+    intro n hn
+    obtain ⟨hi,hp⟩ := mem_filter.mp hn
+    exact mem_filter.mpr ⟨(mem_filter.mp hi).1,hp⟩
+  rw [comp] at partition
+  have bound := short_gap_reduced_bound p g hg consec
+  have le := card_le_card sub
+  dsimp [W] at partition le
+  omega
+
 
 private abbrev compositeWindow (x : ℕ) :=
   (Ioo (x^2) (x*(x+1))).filter (fun n => IsPrimePow n ∧ ¬ n.Prime)
@@ -63,16 +208,18 @@ private theorem window_rep {x : ℕ} {n : ℕ} (hn : n ∈ compositeWindow x) :
 
 private theorem expDiv_injective (x : ℕ) : Set.InjOn expDiv (compositeWindow x) := by
   intro n hn m hm same
-  obtain ⟨a, ha, en, prime, _, _⟩ := window_rep hn
+  obtain ⟨a, ha, en, _, hk, _⟩ := window_rep hn
   obtain ⟨b, hb, em, _, _, _⟩ := window_rep hm
   rw [← same] at em
   have ni := mem_Ioo.mp (mem_filter.mp hn).1
   have mi := mem_Ioo.mp (mem_filter.mp hm).1
+  have hunit : 1^3 ≤ x := by nlinarith [ni.1, ni.2]
+  have hmid : x*(x+1) ≤ (x+1)^2 := by nlinarith
   rcases lt_trichotomy a b with h | h | h
-  · have := separated ha h prime.two_le (en ▸ ni.1)
+  · have := next_power_past_short_square_gap hunit ha h hk (show x^2 < a^(expDiv n) by rw [en]; exact ni.1)
     omega
   · exact en.symm.trans ((congrArg (fun z : ℕ => z^(expDiv n)) h).trans em)
-  · have := separated hb h prime.two_le (em ▸ mi.1)
+  · have := next_power_past_short_square_gap hunit hb h hk (show x^2 < b^(expDiv n) by rw [em]; exact mi.1)
     omega
 
 /-- The window contains at most one composite prime power per odd prime
