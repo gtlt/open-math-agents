@@ -373,13 +373,48 @@ theorem four_primes_of_adjacent_upper_counts (p : ℕ) (hp : 64 ≤ p)
   change ((Icc 3 U).filter (fun d => d = 4 ∨ d.Prime)).card + 4 ≤ W.card
   omega
 
-/-- The remaining analytic hypothesis in this reduction by itself implies
-eventual Brocard, by applying it at a prime and its successor integer. -/
-theorem eventual_brocard_of_upper_power_counts
-    (many : OMA.R_Brocard_brocard_conjecture_ferreira_large_n_R1_H1_R1_H2_R2.H1) :
-    type_of% @brocard_conjecture.ferreira_large_n := by
-  obtain ⟨X,hX⟩ := Filter.eventually_atTop.mp many
-  filter_upwards [Filter.eventually_ge_atTop (max 64 X)] with n hn
+private theorem count_four_witnesses {p a b c d : ℕ}
+    (order : p^2 < a ∧ a < b ∧ b < c ∧ c < d ∧ d < (p+2)^2)
+    (pr : a.Prime ∧ b.Prime ∧ c.Prime ∧ d.Prime) :
+    4 ≤ ((Ioo (p^2) ((p+2)^2)).filter Nat.Prime).card := by
+  let S : Finset ℕ := {a,b,c,d}
+  obtain ⟨hl,hab,hbc,hcd,hu⟩ := order
+  have card : S.card = 4 := by
+    simp [S,ne_of_lt hab,ne_of_lt (hab.trans hbc),ne_of_lt ((hab.trans hbc).trans hcd),
+      ne_of_lt hbc,ne_of_lt (hbc.trans hcd),ne_of_lt hcd]
+  rw [← card]
+  apply card_le_card
+  intro r hr
+  simp only [S, mem_insert, mem_singleton] at hr
+  rcases hr with rfl | rfl | rfl | rfl <;> apply mem_filter.mpr <;>
+    constructor <;> first | exact mem_Ioo.mpr ⟨by omega,by omega⟩ | tauto
+
+private theorem small_prime_square_windows (p : ℕ) (lo : 3 ≤ p) (hi : p < 64)
+    (prime : p.Prime) : 4 ≤ ((Ioo (p^2) ((p+2)^2)).filter Nat.Prime).card := by
+  interval_cases p <;> norm_num at prime
+  · exact count_four_witnesses (a := 11) (b := 13) (c := 17) (d := 19) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 29) (b := 31) (c := 37) (d := 41) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 53) (b := 59) (c := 61) (d := 67) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 127) (b := 131) (c := 137) (d := 139) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 173) (b := 179) (c := 181) (d := 191) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 293) (b := 307) (c := 311) (d := 313) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 367) (b := 373) (c := 379) (d := 383) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 541) (b := 547) (c := 557) (d := 563) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 853) (b := 857) (c := 859) (d := 863) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 967) (b := 971) (c := 977) (d := 983) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 1373) (b := 1381) (c := 1399) (d := 1409) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 1693) (b := 1697) (c := 1699) (d := 1709) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 1861) (b := 1867) (c := 1871) (d := 1873) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 2213) (b := 2221) (c := 2237) (d := 2239) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 2819) (b := 2833) (c := 2837) (d := 2843) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 3491) (b := 3499) (c := 3511) (d := 3517) (by decide) (by norm_num)
+  · exact count_four_witnesses (a := 3727) (b := 3733) (c := 3739) (d := 3761) (by decide) (by norm_num)
+
+private theorem four_primes_for_index (n : ℕ) (hn : 1 ≤ n)
+    (many : let p := Nat.nth Nat.Prime n
+      64 ≤ p → ∀ m ∈ Icc p (p+1), (oddBudget (Nat.log 2 (m*(m+1)))).card <
+        ((Ioo (m^2) (m*(m+1))).filter IsPrimePow).card) :
+    4 ≤ ((Ioo ((Nat.nth Nat.Prime n)^2) ((Nat.nth Nat.Prime (n+1))^2)).filter Nat.Prime).card := by
   let p := Nat.nth Nat.Prime n
   let q := Nat.nth Nat.Prime (n+1)
   have hnp : n+2 ≤ p := Nat.add_two_le_nth_prime n
@@ -389,19 +424,42 @@ theorem eventual_brocard_of_upper_power_counts
   obtain ⟨u,hu⟩ := pp.odd_of_ne_two (by omega)
   obtain ⟨v,hv⟩ := qp.odd_of_ne_two (by omega)
   have two : p+2 ≤ q := by omega
-  have close : ∀ r : ℕ, p < r → r < p+2 → ¬r.Prime := by
-    intro r lo hi prime
-    have := Nat.le_nth_of_lt_nth_succ (hi.trans_le two) prime
-    exact (not_le_of_gt lo) this
-  have first := four_primes_of_adjacent_upper_counts p (by omega) close (by
-    intro m hm
-    have := (mem_Icc.mp hm).1
-    exact hX m (by omega))
+  have first : 4 ≤ ((Ioo (p^2) ((p+2)^2)).filter Nat.Prime).card := by
+    by_cases large : 64 ≤ p
+    · apply four_primes_of_adjacent_upper_counts p large
+      · intro r lo hi prime
+        exact (not_le_of_gt lo) (Nat.le_nth_of_lt_nth_succ (hi.trans_le two) prime)
+      · intro m hm
+        exact many large m hm
+    · exact small_prime_square_windows p (by omega) (by omega) pp
   apply first.trans (card_le_card ?_)
   intro r hr
   obtain ⟨hi,pr⟩ := mem_filter.mp hr
   obtain ⟨lo,up⟩ := mem_Ioo.mp hi
   exact mem_filter.mpr ⟨mem_Ioo.mpr ⟨lo,up.trans_le (Nat.pow_le_pow_left two 2)⟩,pr⟩
+
+/-- The remaining analytic hypothesis of the reduction implies eventual Brocard. -/
+theorem eventual_brocard_of_upper_power_counts
+    (many : OMA.R_Brocard_brocard_conjecture_ferreira_large_n_R1_H1_R1_H2_R2.H1) :
+    type_of% @brocard_conjecture.ferreira_large_n := by
+  obtain ⟨X,hX⟩ := Filter.eventually_atTop.mp many
+  filter_upwards [Filter.eventually_ge_atTop (max 1 X)] with n hn
+  apply four_primes_for_index n (by omega)
+  dsimp only
+  intro _ m hm
+  have := (mem_Icc.mp hm).1
+  have := Nat.add_two_le_nth_prime n
+  exact hX m (by omega)
+
+/-- For full Brocard the count bound is only needed at p and p+1 for
+prime p ≥ 64. The smaller prime endpoints have explicit prime witnesses. -/
+theorem brocard_of_upper_power_counts_from_64
+    (many : ∀ p : ℕ, p.Prime → 64 ≤ p → ∀ m ∈ Icc p (p+1),
+      ((Icc 3 (Nat.log 2 (m*(m+1)))).filter Nat.Prime).card <
+        ((Ioo (m^2) (m*(m+1))).filter IsPrimePow).card) :
+    type_of% @brocard_conjecture := by
+  intro n hn
+  exact four_primes_for_index n hn (many _ (Nat.nth_mem_of_infinite Nat.infinite_setOfPred_prime _))
 
 end Brocard
 
