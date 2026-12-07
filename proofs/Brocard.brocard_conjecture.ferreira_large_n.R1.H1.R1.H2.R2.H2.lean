@@ -461,6 +461,254 @@ theorem brocard_of_upper_power_counts_from_64
   intro n hn
   exact four_primes_for_index n hn (many _ (Nat.nth_mem_of_infinite Nat.infinite_setOfPred_prime _))
 
+
+private theorem window_minFac_injective (x : ℕ) :
+    Set.InjOn Nat.minFac (compositeWindow x) := by
+  have step {n m : ℕ} (hn : n ∈ compositeWindow x)
+      (hm : m ∈ compositeWindow x) (same : n.minFac = m.minFac)
+      (hlt : n < m) : False := by
+    obtain ⟨ni, np, _⟩ := mem_filter.mp hn
+    obtain ⟨mi, mp, _⟩ := mem_filter.mp hm
+    obtain ⟨nl, nu⟩ := mem_Ioo.mp ni
+    obtain ⟨_, mu⟩ := mem_Ioo.mp mi
+    have en : n.minFac ^ exponent n = n := np.minFac_pow_factorization_eq
+    have em : n.minFac ^ exponent m = m := by
+      rw [same]; exact mp.minFac_pow_factorization_eq
+    have base := (Nat.minFac_prime np.ne_one).two_le
+    have exps : exponent n < exponent m := by
+      by_contra! h
+      have := Nat.pow_le_pow_right (by omega : 1 ≤ n.minFac) h
+      rw [en, em] at this
+      omega
+    have twice : 2*n ≤ m := by
+      calc
+        2*n ≤ n.minFac*n := Nat.mul_le_mul_right _ base
+        _ = n.minFac^(exponent n+1) := by rw [pow_succ, en, mul_comm]
+        _ ≤ n.minFac^exponent m := Nat.pow_le_pow_right (by omega) exps
+        _ = m := em
+    have xpos : 1 ≤ x := by nlinarith
+    nlinarith
+  intro n hn m hm same
+  rcases lt_trichotomy n m with h | h | h
+  · exact (step hn hm same h).elim
+  · exact h
+  · exact (step hm hn same.symm h).elim
+
+/-- Isolating bounded prime bases compresses the remaining exponent budget. -/
+theorem composite_prime_power_split_exponents (x k : ℕ) (hk : 1 ≤ k) :
+    ((Ioo (x^2) (x*(x+1))).filter (fun n => IsPrimePow n ∧ ¬ n.Prime)).card ≤
+      ((Icc 3 (Nat.log 2 (x*(x+1)) / k)).filter Nat.Prime).card + 2^k := by
+  let S := compositeWindow x
+  let small := S.filter (fun n => n.minFac < 2^k)
+  let large := S.filter (fun n => ¬n.minFac < 2^k)
+  have hs : small.card ≤ 2^k := by
+    have bound : small.card ≤ (range (2^k)).card := by
+      apply card_le_card_of_injOn Nat.minFac
+      · intro n hn
+        obtain ⟨_, hu⟩ := mem_filter.mp hn
+        exact mem_range.mpr hu
+      · intro n hn m hm same
+        exact window_minFac_injective x (mem_filter.mp hn).1 (mem_filter.mp hm).1 same
+    simpa using bound
+  have hl : large.card ≤ (oddBudget (Nat.log 2 (x*(x+1)) / k)).card := by
+    apply card_le_card_of_injOn expDiv
+    · intro n hn
+      obtain ⟨hn, hb⟩ := mem_filter.mp hn
+      obtain ⟨_, _, _, prime, lo, _⟩ := window_rep hn
+      have np := (mem_filter.mp hn).2.1
+      have nu := (mem_Ioo.mp (mem_filter.mp hn).1).2
+      have en : n.minFac ^ exponent n = n := np.minFac_pow_factorization_eq
+      have kpos : 0 < exponent n := by
+        by_contra! h
+        have hz : exponent n = 0 := by omega
+        rw [hz, pow_zero] at en
+        exact np.ne_one en.symm
+      have dk : expDiv n ≤ exponent n := Nat.minFac_le kpos
+      have power : 2^(k*expDiv n) ≤ x*(x+1) := by
+        calc
+          2^(k*expDiv n) = (2^k)^expDiv n := by rw [pow_mul]
+          _ ≤ n.minFac^expDiv n := Nat.pow_le_pow_left (by omega) _
+          _ ≤ n.minFac^exponent n := Nat.pow_le_pow_right (Nat.minFac_pos _) dk
+          _ = n := en
+          _ ≤ x*(x+1) := nu.le
+      have bound := Nat.le_log_of_pow_le (by decide : 1 < 2) power
+      exact mem_filter.mpr ⟨mem_Icc.mpr ⟨lo, (Nat.le_div_iff_mul_le (by omega : 0 < k)).mpr (by simpa [mul_comm] using bound)⟩, prime⟩
+    · intro n hn m hm same
+      exact expDiv_injective x (mem_filter.mp hn).1 (mem_filter.mp hm).1 same
+  have partition := card_filter_add_card_filter_not (s := S) (fun n => n.minFac < 2^k)
+  change small.card + large.card = S.card at partition
+  change S.card ≤ _
+  dsimp only [oddBudget] at hl
+  omega
+
+open Nat Filter Real
+
+/- The Chebyshev annulus argument adapts ordinarybob, open-math-agents PR 189816. -/
+private theorem annulus_average : ∀ᶠ m : ℕ in atTop,
+    (m^2).primeCounting + (m/128)*(2*m).primeCounting < ((2*m)^2).primeCounting := by
+  have c : 0<Real.log 2 := Real.log_pos (by norm_num)
+  have slow := Real.isLittleO_log_id_atTop.bound
+    (show 0<Real.log 2 / (64) by positivity)
+  have sqT : Tendsto (fun m : ℕ => ((m:ℝ)^2)) atTop atTop :=
+    (tendsto_pow_atTop (by decide : 2≠0)).comp tendsto_natCast_atTop_atTop
+  have upper := sqT.eventually (Chebyshev.eventually_primeCounting_le c)
+  have slowN := (tendsto_natCast_atTop_atTop (R:=ℝ)).eventually slow
+  have doubleT : Tendsto (fun m : ℕ => 2*(m:ℝ)) atTop atTop :=
+    tendsto_natCast_atTop_atTop.const_mul_atTop (by norm_num)
+  have mid := doubleT.eventually (Chebyshev.eventually_primeCounting_le c)
+  filter_upwards [eventually_ge_atTop 16,upper,slowN,mid] with m hm up slowM midM
+  let x : ℝ := m
+  let L := Real.log x
+  let c' := Real.log 2
+  have xx : (16:ℝ)≤x := by dsimp [x]; exact_mod_cast hm
+  have xp : 0<x := by linarith
+  have lp : 0<L := Real.log_pos (by linarith)
+  have log4 : Real.log 4=2*c' := by
+    rw [show (4:ℝ)=2^2 by norm_num,Real.log_pow]; norm_num [c']
+  have lx : 4*c'≤L := by
+    have z := Real.log_le_log (show 0<(2:ℝ)^4 by norm_num) (show (2:ℝ)^4≤x by norm_num; exact xx)
+    simpa [Real.log_pow,c',L] using z
+  have sl : L*(64)≤c'*x := by
+    change ‖Real.log x‖ ≤ c'/(64)*‖x‖ at slowM
+    rw [Real.norm_eq_abs,Real.norm_eq_abs,abs_of_pos lp,abs_of_pos xp] at slowM
+    apply (le_div_iff₀ (by positivity : 0<(64:ℝ))).mp
+    calc L ≤ _ := slowM
+         _ = _ := by ring
+  have up' : ((m^2).primeCounting:ℝ)*(2*L) ≤ (3*c')*x^2 := by
+    have ff : ⌊((m:ℝ)^2)⌋₊=m^2 := by
+      have ee : (m:ℝ)^2 = ((m^2:ℕ):ℝ) := by norm_cast
+      exact (congrArg (fun a : ℝ => ⌊a⌋₊) ee).trans (Nat.floor_natCast (R:=ℝ) (m^2))
+    rw [ff,Real.log_pow,log4] at up
+    apply (le_div_iff₀ (by positivity : 0<2*L)).mp
+    simpa [x,L,c',show 2*Real.log 2+Real.log 2=3*Real.log 2 by ring] using up
+  let Y : ℕ := (2*m)^2
+  have yy : (Y:ℝ)=(2*x)^2 := by dsimp [Y,x]; norm_cast
+  have logY : Real.log (Y:ℝ)=2*(Real.log 2+L) := by
+    rw [yy,Real.log_pow,Real.log_mul (by norm_num) xp.ne']; norm_num [L]
+  have yp : 0<Real.log (Y:ℝ) := by rw [logY]; positivity
+  have ly : Real.log (Y:ℝ) ≤ (5/2)*L := by rw [logY]; change 2*(c'+L) ≤ _; linarith
+  have err : Real.log ((Y:ℝ)+1) ≤ 4*L := by
+    have h1 : (Y:ℝ)+1 ≤ (2*x)^3 := by rw [yy]; nlinarith [sq_nonneg (2*x),mul_nonneg (sub_nonneg.mpr xx) (sq_nonneg x)]
+    apply (Real.log_le_log (by positivity) h1).trans
+    rw [Real.log_pow,Real.log_mul (by norm_num) xp.ne']
+    change (3:ℝ)*(c'+L) ≤ _
+    linarith
+  have low := (div_le_iff₀ yp).mp (Chebyshev.pi_ge Y)
+  have lower : 4*x^2*c'-4*L ≤ (Y.primeCounting:ℝ)*((5/2)*L) := by
+    calc _ ≤ (Y:ℝ)*Real.log 2-Real.log ((Y:ℝ)+1) := by rw [yy] at err ⊢; dsimp [c']; nlinarith only [err]
+         _ ≤ _ := low
+         _ ≤ _ := mul_le_mul_of_nonneg_left ly (by positivity)
+  have mf : ⌊2*(m:ℝ)⌋₊ = 2*m := by
+    rw [show 2*(m:ℝ) = ((2*m:ℕ):ℝ) by push_cast; ring, Nat.floor_natCast]
+  rw [mf, Real.log_mul (by norm_num) xp.ne', log4] at midM
+  have middle : ((2*m).primeCounting:ℝ)*L ≤ 6*c'*x := by
+    have mid' := (le_div_iff₀ (show 0 < Real.log 2 + Real.log (m:ℝ) by linarith)).mp midM
+    nlinarith only [mid', mul_nonneg (show 0 ≤ ((2*m).primeCounting:ℝ) by positivity) c.le]
+  have hb : ((m/128:ℕ):ℝ) ≤ x/128 := by
+    apply (le_div_iff₀ (by norm_num)).mpr
+    dsimp [x]
+    exact_mod_cast Nat.div_mul_le_self m 128
+  have product := mul_le_mul hb middle (by positivity) (by positivity)
+  by_contra! bad
+  have bound : (Y.primeCounting:ℝ) ≤ (m^2).primeCounting +
+      ((m/128:ℕ):ℝ)*(2*m).primeCounting := by exact_mod_cast bad
+  have ub := mul_le_mul_of_nonneg_right bound (show 0≤(5/2)*L by positivity)
+  have ex : c'*x ≤ c'*x^2 := by
+    nlinarith [mul_nonneg (show 0≤c'*x by positivity) (show 0≤x-1 by linarith)]
+  have cp : 0 < c'*x^2 := by positivity
+  nlinarith only [lower, up', ub, product, sl, ex, cp]
+
+theorem eventually_odd_prime_budget_gap (K : ℕ) : ∀ᶠ L : ℕ in atTop,
+    ((Icc 3 (L/16)).filter Nat.Prime).card + K ≤ ((Icc 3 L).filter Nat.Prime).card := by
+  obtain ⟨T, hT⟩ := eventually_atTop.mp annulus_average
+  apply eventually_atTop.mpr
+  refine ⟨(2*(T+128*(K+1)+4))^2, ?_⟩
+  intro L hL
+  let m := L.sqrt/2
+  have large := Nat.le_sqrt'.mpr hL
+  have hm : T ≤ m := by dsimp [m]; omega
+  have hk : K+1 ≤ m/128 := by dsimp [m]; omega
+  have wm : 2*m ≤ L.sqrt := by dsimp [m]; omega
+  have up : (2*m)^2 ≤ L := (Nat.pow_le_pow_left wm 2).trans (Nat.sqrt_le' L)
+  have lower : L/16 ≤ m^2 := by
+    have ws : L.sqrt+1 ≤ 2*m+2 := by dsimp [m]; omega
+    have hs := (Nat.lt_succ_sqrt' L).trans_le (Nat.pow_le_pow_left ws 2)
+    have hpos : 2 ≤ m := by dsimp [m]; omega
+    have sq := Nat.mul_self_le_mul_self (show 2*m+2 ≤ 4*m by omega)
+    rw [Nat.div_le_iff_le_mul_add_pred (by decide : 0<16)]
+    nlinarith
+  have mpos : 2 ≤ 2*m := by dsimp [m]; omega
+  have pc := Nat.monotone_primeCounting mpos
+  have two : (2:ℕ).primeCounting = 1 := by decide
+  rw [two] at pc
+  have mul := Nat.mul_le_mul hk pc
+  have big := hT m hm
+  have low := Nat.monotone_primeCounting lower
+  have high := Nat.monotone_primeCounting up
+  have sub : (Icc 3 (L/16)).filter Nat.Prime ⊆ (L/16).primesLE := by
+    intro n hn
+    obtain ⟨hi,hp⟩ := mem_filter.mp hn
+    exact Nat.mem_primesLE.mpr ⟨(mem_Icc.mp hi).2,hp⟩
+  have sub' : L.primesLE ⊆ insert 2 ((Icc 3 L).filter Nat.Prime) := by
+    intro n hn
+    obtain ⟨hi,hp⟩ := Nat.mem_primesLE.mp hn
+    have := hp.two_le
+    by_cases h : n=2
+    · simp [h]
+    · exact mem_insert_of_mem (mem_filter.mpr ⟨mem_Icc.mpr ⟨by omega,hi⟩,hp⟩)
+  have v := card_le_card sub
+  have w := card_le_card sub'
+  have ins := card_insert_le 2 ((Icc 3 L).filter Nat.Prime)
+  rw [Nat.primesLE_card_eq_primeCounting] at v w
+  omega
+/-- For every fixed target count, a single sufficiently large upper window
+satisfying the prime-power hypothesis already contains that many primes. -/
+theorem primes_of_single_upper_count (K : ℕ) : ∀ᶠ x : ℕ in atTop,
+    (oddBudget (Nat.log 2 (x*(x+1)))).card <
+      ((Ioo (x^2) (x*(x+1))).filter IsPrimePow).card →
+    K ≤ ((Ioo (x^2) (x*(x+1))).filter Nat.Prime).card := by
+  obtain ⟨T, hT⟩ := eventually_atTop.mp (eventually_odd_prime_budget_gap (K+65536))
+  apply eventually_atTop.mpr
+  refine ⟨2^T, ?_⟩
+  intro x hx many
+  have xb : x ≤ x*(x+1) := by nlinarith
+  have L := Nat.le_log_of_pow_le (by decide : 1 < 2) (hx.trans xb)
+  have gap := hT _ L
+  have bound := composite_prime_power_split_exponents x 16 (by decide)
+  norm_num only at bound
+  let W := Ioo (x^2) (x*(x+1))
+  have partition := card_filter_add_card_filter_not (s := W.filter IsPrimePow) Nat.Prime
+  rw [filter_filter] at partition
+  have sub : (W.filter IsPrimePow).filter Nat.Prime ⊆ W.filter Nat.Prime := by
+    intro n hn
+    obtain ⟨hi,hp⟩ := mem_filter.mp hn
+    exact mem_filter.mpr ⟨(mem_filter.mp hi).1,hp⟩
+  have le := card_le_card sub
+  simp only [filter_filter] at partition le
+  dsimp only [W,oddBudget] at *
+  omega
+
+/-- Only the window based at each sufficiently large prime is needed. -/
+theorem eventual_brocard_of_prime_start_counts
+    (many : ∀ᶠ p : ℕ in atTop, p.Prime →
+      (oddBudget (Nat.log 2 (p*(p+1)))).card <
+        ((Ioo (p^2) (p*(p+1))).filter IsPrimePow).card) :
+    type_of% @brocard_conjecture.ferreira_large_n := by
+  obtain ⟨X,hX⟩ := eventually_atTop.mp (many.and (primes_of_single_upper_count 4))
+  filter_upwards [eventually_ge_atTop X] with n hn
+  let p := Nat.nth Nat.Prime n
+  let q := Nat.nth Nat.Prime (n+1)
+  have hp : n+2 ≤ p := Nat.add_two_le_nth_prime n
+  have hpq : p < q := Nat.nth_strictMono Nat.infinite_setOfPred_prime (Nat.lt_succ_self n)
+  have both := hX p (by omega)
+  have count := both.2 (both.1 (Nat.nth_mem_of_infinite Nat.infinite_setOfPred_prime n))
+  apply count.trans (card_le_card ?_)
+  intro r hr
+  obtain ⟨hi,pr⟩ := mem_filter.mp hr
+  obtain ⟨lo,up⟩ := mem_Ioo.mp hi
+  have sq := Nat.pow_le_pow_left (show p+1 ≤ q by omega) 2
+  exact mem_filter.mpr ⟨mem_Ioo.mpr ⟨lo,up.trans_le (by nlinarith : p*(p+1) ≤ q^2)⟩,pr⟩
+
 end Brocard
 
 theorem OMA.solution : OMA.R_Brocard_brocard_conjecture_ferreira_large_n_R1_H1_R1_H2_R2.H2 :=
