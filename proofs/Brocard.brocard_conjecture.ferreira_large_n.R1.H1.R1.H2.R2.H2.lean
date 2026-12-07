@@ -789,11 +789,12 @@ theorem composite_prime_power_log_budget : ∀ᶠ x : ℕ in atTop,
   nlinarith only [sq,prod,spread]
 
 /-- Exceeding the explicit composite budget by K supplies K genuine primes. -/
-theorem primes_of_log_budget (K : ℕ) : ∀ᶠ x : ℕ in atTop,
+private theorem uniform_log_budget : ∀ᶠ x : ℕ in atTop, ∀ K : ℕ,
     let L := Nat.log 2 (x*(x+1))
     216*L / (Nat.log 2 L)^2 + K ≤ ((Ioo (x^2) (x*(x+1))).filter IsPrimePow).card →
     K ≤ ((Ioo (x^2) (x*(x+1))).filter Nat.Prime).card := by
   filter_upwards [composite_prime_power_log_budget,eventually_ge_atTop 4] with x cap hx
+  intro K
   let L := Nat.log 2 (x*(x+1))
   have hl : 2 ≤ L := Nat.le_log_of_pow_le (by decide) (by nlinarith)
   have hd : 1 ≤ Nat.log 2 L := Nat.le_log_of_pow_le (by decide) (by simpa using hl)
@@ -813,6 +814,12 @@ theorem primes_of_log_budget (K : ℕ) : ∀ᶠ x : ℕ in atTop,
   simp only [filter_filter] at partition le
   dsimp only [W,compositeWindow] at *
   omega
+
+theorem primes_of_log_budget (K : ℕ) : ∀ᶠ x : ℕ in atTop,
+    let L := Nat.log 2 (x*(x+1))
+    216*L / (Nat.log 2 L)^2 + K ≤ ((Ioo (x^2) (x*(x+1))).filter IsPrimePow).card →
+    K ≤ ((Ioo (x^2) (x*(x+1))).filter Nat.Prime).card :=
+  uniform_log_budget.mono (fun _ hx => hx K)
 
 /-- A quantitative sufficient prime-power count in one window per large prime. -/
 theorem eventual_brocard_of_log_budget
@@ -835,6 +842,51 @@ theorem eventual_brocard_of_log_budget
   have sq := Nat.pow_le_pow_left (show p+1 ≤ q by omega) 2
   exact mem_filter.mpr ⟨mem_Ioo.mpr ⟨lo,up.trans_le (by nlinarith : p*(p+1) ≤ q^2)⟩,pr⟩
 
+
+/-- The nonnegative excess over the composite bound in one upper window. -/
+def upperPowerSurplus (m : ℕ) : ℕ :=
+  let L := Nat.log 2 (m*(m+1))
+  ((Ioo (m^2) (m*(m+1))).filter IsPrimePow).card - 216*L / (Nat.log 2 L)^2
+
+/-- Different square windows supply distinct primes, allowing their surpluses
+to add even when no individual window supplies four. -/
+theorem sum_upper_surplus_le : ∀ᶠ p : ℕ in atTop, ∀ q : ℕ,
+    ∑ m ∈ Ico p q, upperPowerSurplus m ≤ ((Ioo (p^2) (q^2)).filter Nat.Prime).card := by
+  obtain ⟨X,hX⟩ := eventually_atTop.mp uniform_log_budget
+  filter_upwards [eventually_ge_atTop X] with p hp
+  intro q
+  let f (m : ℕ) := (Ioo (m^2) (m*(m+1))).filter Nat.Prime
+  have each (m : ℕ) (hm : m ∈ Ico p q) : upperPowerSurplus m ≤ (f m).card := by
+    have low := (mem_Ico.mp hm).1
+    by_cases zero : upperPowerSurplus m = 0
+    · simp [zero]
+    apply hX m (by omega) (upperPowerSurplus m)
+    dsimp [upperPowerSurplus] at *
+    omega
+  calc
+    _ ≤ ∑ m ∈ Ico p q, (f m).card := sum_le_sum each
+    _ = ((Ico p q).biUnion f).card := by
+      symm
+      apply card_biUnion
+      intro i _ j _ ne
+      apply disjoint_left.mpr
+      intro r hi hj
+      have ai := mem_Ioo.mp (mem_filter.mp hi).1
+      have aj := mem_Ioo.mp (mem_filter.mp hj).1
+      rcases lt_or_gt_of_ne ne with h | h
+      · have := Nat.pow_le_pow_left (show i+1 ≤ j by omega) 2
+        nlinarith
+      · have := Nat.pow_le_pow_left (show j+1 ≤ i by omega) 2
+        nlinarith
+    _ ≤ _ := by
+      apply card_le_card
+      intro r hr
+      obtain ⟨m, hm, h⟩ := mem_biUnion.mp hr
+      obtain ⟨hi,pr⟩ := mem_filter.mp h
+      obtain ⟨lo,up⟩ := mem_Ioo.mp hi
+      obtain ⟨a,b⟩ := mem_Ico.mp hm
+      have hq := Nat.pow_le_pow_left (show m+1 ≤ q by omega) 2
+      exact mem_filter.mpr ⟨mem_Ioo.mpr ⟨(Nat.pow_le_pow_left a 2).trans_lt lo,by nlinarith⟩,pr⟩
 
 end Brocard
 
