@@ -709,6 +709,133 @@ theorem eventual_brocard_of_prime_start_counts
   have sq := Nat.pow_le_pow_left (show p+1 ≤ q by omega) 2
   exact mem_filter.mpr ⟨mem_Ioo.mpr ⟨lo,up.trans_le (by nlinarith : p*(p+1) ≤ q^2)⟩,pr⟩
 
+/-- Chebyshev's upper bound at powers of four, with the logarithm cancelled. -/
+private theorem four_pow_prime_budget : ∀ᶠ k : ℕ in atTop,
+    k * (4^k).primeCounting ≤ 2 * 4^k := by
+  have pos : 0 < Real.log 4 := Real.log_pos (by norm_num)
+  have grow := tendsto_pow_atTop_atTop_of_one_lt (by norm_num : (1:ℝ)<4)
+  filter_upwards [grow.eventually (Chebyshev.eventually_primeCounting_le pos),
+    eventually_ge_atTop 1] with k up hk
+  have floor4 : ⌊(4:ℝ)^k⌋₊ = (4:ℕ)^k := by
+    rw [show (4:ℝ)^k = ((4^k:ℕ):ℝ) by norm_cast, Nat.floor_natCast]
+  rw [floor4, Real.log_pow] at up
+  have kpos : 0 < (k : ℝ) := by exact_mod_cast (show 0 < k by omega)
+  have h := (le_div_iff₀ (mul_pos kpos pos)).mp up
+  have z : ((k:ℝ) * (((4:ℕ)^k).primeCounting:ℝ)) * Real.log 4 ≤
+      (2*(4:ℝ)^k) * Real.log 4 := by linarith only [h]
+  exact_mod_cast (le_of_mul_le_mul_right z pos)
+
+private theorem composite_budget_at_scale : ∀ᶠ k : ℕ in atTop, ∀ x : ℕ,
+    Nat.log 2 (x*(x+1)) ≤ k*4^k → k*(compositeWindow x).card ≤ 3*4^k := by
+  filter_upwards [four_pow_prime_budget, eventually_ge_atTop 1] with k pc hk
+  intro x h
+  have hdiv : Nat.log 2 (x*(x+1))/k ≤ 4^k := by
+    calc _ ≤ (k*4^k)/k := Nat.div_le_div_right h
+         _ = _ := Nat.mul_div_cancel_left _ (by omega)
+  have sub : oddBudget (Nat.log 2 (x*(x+1))/k) ⊆ (4^k).primesLE := by
+    intro n hn
+    obtain ⟨hi,hp⟩ := mem_filter.mp hn
+    exact Nat.mem_primesLE.mpr ⟨(mem_Icc.mp hi).2.trans hdiv,hp⟩
+  have count := card_le_card sub
+  rw [Nat.primesLE_card_eq_primeCounting] at count
+  have split := composite_prime_power_split_exponents x k hk
+  have combine := Nat.mul_le_mul_left k (split.trans (Nat.add_le_add_right count _))
+  have small := Nat.mul_le_mul_right (2^k) ((show k < 2^k from Nat.lt_two_pow_self).le)
+  have pow4 : 2^k * 2^k = (4:ℕ)^k := by rw [← mul_pow]; norm_num
+  rw [pow4] at small
+  change k*(compositeWindow x).card ≤ k*((4^k).primeCounting + 2^k) at combine
+  exact combine.trans (by rw [Nat.mul_add]; omega)
+
+/-- With L the binary logarithm of the right endpoint, the composite
+prime-power count is eventually at most 216 L / (log₂ L)². -/
+theorem composite_prime_power_log_budget : ∀ᶠ x : ℕ in atTop,
+    let L := Nat.log 2 (x*(x+1))
+    (compositeWindow x).card * (Nat.log 2 L)^2 ≤ 216*L := by
+  obtain ⟨T,threshold⟩ := eventually_atTop.mp composite_budget_at_scale
+  let B := T+2
+  apply eventually_atTop.mpr
+  refine ⟨2^(B*4^B+1), ?_⟩
+  intro x hx
+  let L := Nat.log 2 (x*(x+1))
+  have high : B*4^B < L := Nat.le_log_of_pow_le (by decide)
+    (hx.trans (by nlinarith : x ≤ x*(x+1)))
+  have ex : ∃ k : ℕ, L ≤ k*4^k := ⟨L, Nat.le_mul_of_pos_right _ (by positivity)⟩
+  let k := Nat.find ex
+  have top : L ≤ k*4^k := Nat.find_spec ex
+  have kb : B < k := by
+    by_contra! h
+    have := Nat.mul_le_mul h (Nat.pow_le_pow_right (by decide : 0 < 4) h)
+    omega
+  have kt : T ≤ k := by dsimp [B] at kb; omega
+  have two : 2 ≤ k := by dsimp [B] at kb; omega
+  have prev := Nat.find_min ex (show k-1 < k by omega)
+  have prev' : (k-1)*4^(k-1) < L := by simpa using prev
+  have step : 4^k = (4:ℕ)^(k-1)*4 := by
+    conv_lhs => rw [show k = (k-1)+1 by omega, pow_succ]
+  have spread : k*4^k ≤ 8*L := by
+    have tmp := Nat.mul_le_mul_right (4^(k-1)) (show k ≤ 2*(k-1) by omega)
+    rw [step]
+    nlinarith only [tmp,prev']
+  have plog : k*4^k ≤ 2^(3*k) := by
+    calc _ ≤ 2^k * 4^k := Nat.mul_le_mul_right _ ((show k < 2^k from Nat.lt_two_pow_self).le)
+         _ = 2^(3*k) := by rw [← mul_pow, pow_mul]; norm_num
+  have logcap : Nat.log 2 L ≤ 3*k := by
+    calc _ ≤ Nat.log 2 (2^(3*k)) := Nat.log_mono_right (top.trans plog)
+         _ = _ := Nat.log_pow (by decide) _
+  have estimate := threshold k kt x top
+  have sq := Nat.mul_le_mul_left (compositeWindow x).card (Nat.pow_le_pow_left logcap 2)
+  have prod := Nat.mul_le_mul_right (9*k) estimate
+  change (compositeWindow x).card * (Nat.log 2 L)^2 ≤ 216*L
+  nlinarith only [sq,prod,spread]
+
+/-- Exceeding the explicit composite budget by K supplies K genuine primes. -/
+theorem primes_of_log_budget (K : ℕ) : ∀ᶠ x : ℕ in atTop,
+    let L := Nat.log 2 (x*(x+1))
+    216*L / (Nat.log 2 L)^2 + K ≤ ((Ioo (x^2) (x*(x+1))).filter IsPrimePow).card →
+    K ≤ ((Ioo (x^2) (x*(x+1))).filter Nat.Prime).card := by
+  filter_upwards [composite_prime_power_log_budget,eventually_ge_atTop 4] with x cap hx
+  let L := Nat.log 2 (x*(x+1))
+  have hl : 2 ≤ L := Nat.le_log_of_pow_le (by decide) (by nlinarith)
+  have hd : 1 ≤ Nat.log 2 L := Nat.le_log_of_pow_le (by decide) (by simpa using hl)
+  have bound : (compositeWindow x).card ≤ 216*L / (Nat.log 2 L)^2 :=
+    (Nat.le_div_iff_mul_le (by positivity)).mpr cap
+  dsimp only
+  intro many
+  change 216*L / (Nat.log 2 L)^2 + K ≤ _ at many
+  let W := Ioo (x^2) (x*(x+1))
+  have partition := card_filter_add_card_filter_not (s := W.filter IsPrimePow) Nat.Prime
+  rw [filter_filter] at partition
+  have sub : (W.filter IsPrimePow).filter Nat.Prime ⊆ W.filter Nat.Prime := by
+    intro n hn
+    obtain ⟨hi,hp⟩ := mem_filter.mp hn
+    exact mem_filter.mpr ⟨(mem_filter.mp hi).1,hp⟩
+  have le := card_le_card sub
+  simp only [filter_filter] at partition le
+  dsimp only [W,compositeWindow] at *
+  omega
+
+/-- A quantitative sufficient prime-power count in one window per large prime. -/
+theorem eventual_brocard_of_log_budget
+    (many : ∀ᶠ p : ℕ in atTop, p.Prime →
+      let L := Nat.log 2 (p*(p+1))
+      216*L / (Nat.log 2 L)^2 + 4 ≤ ((Ioo (p^2) (p*(p+1))).filter IsPrimePow).card) :
+    type_of% @brocard_conjecture.ferreira_large_n := by
+  obtain ⟨X,hX⟩ := eventually_atTop.mp (many.and (primes_of_log_budget 4))
+  filter_upwards [eventually_ge_atTop X] with n hn
+  let p := Nat.nth Nat.Prime n
+  let q := Nat.nth Nat.Prime (n+1)
+  have hp : n+2 ≤ p := Nat.add_two_le_nth_prime n
+  have hpq : p < q := Nat.nth_strictMono Nat.infinite_setOfPred_prime (Nat.lt_succ_self n)
+  have both := hX p (by omega)
+  have count := both.2 (both.1 (Nat.nth_mem_of_infinite Nat.infinite_setOfPred_prime n))
+  apply count.trans (card_le_card ?_)
+  intro r hr
+  obtain ⟨hi,pr⟩ := mem_filter.mp hr
+  obtain ⟨lo,up⟩ := mem_Ioo.mp hi
+  have sq := Nat.pow_le_pow_left (show p+1 ≤ q by omega) 2
+  exact mem_filter.mpr ⟨mem_Ioo.mpr ⟨lo,up.trans_le (by nlinarith : p*(p+1) ≤ q^2)⟩,pr⟩
+
+
 end Brocard
 
 theorem OMA.solution : OMA.R_Brocard_brocard_conjecture_ferreira_large_n_R1_H1_R1_H2_R2.H2 :=
